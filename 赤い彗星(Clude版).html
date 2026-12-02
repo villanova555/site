@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>赤い彗星</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:#000;color:#ccc;font-family:"Hiragino Sans","Yu Gothic",sans-serif;display:flex;flex-direction:column;align-items:center}
+header{display:flex;align-items:baseline;gap:24px;padding:8px 0 2px;flex-wrap:wrap;justify-content:center}
+h1{margin:0;color:#f00;font-size:30px;text-shadow:0 0 10px #f00}
+.stat{font-size:18px;color:#fff}.stat b{color:#f55}
+.ctl{display:flex;gap:18px;align-items:center;font-size:14px;padding:4px 0 8px;flex-wrap:wrap;justify-content:center}
+.ctl label{cursor:pointer;white-space:nowrap}
+.grp{border:1px solid #333;padding:3px 10px;border-radius:6px}
+canvas{background:#000;border:1px solid #222;max-width:100%;height:auto;cursor:crosshair;touch-action:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>赤い彗星</h1>
+  <span class="stat">クリック: <b id="clicks">0</b></span>
+  <span class="stat">ヒット: <b id="hits">0</b></span>
+</header>
+<div class="ctl">
+  <label class="grp"><input type="checkbox" id="snd" checked> 音 ON</label>
+  <span class="grp">音量:
+    <label><input type="radio" name="vol" value="1"> 小</label>
+    <label><input type="radio" name="vol" value="2" checked> 中</label>
+    <label><input type="radio" name="vol" value="3"> 大</label>
+  </span>
+  <span class="grp">爆発音:
+    <label><input type="radio" name="exp" value="light"> 電子的・軽め</label>
+    <label><input type="radio" name="exp" value="normal"> 電子的・普通</label>
+    <label><input type="radio" name="exp" value="heavy" checked> 重め</label>
+  </span>
+</div>
+<canvas id="c" width="1500" height="800"></canvas>
+<script>
+(function(){
+const W=1500,H=800,cv=document.getElementById('c'),g=cv.getContext('2d');
+const ANG=Math.PI/6, DX=-Math.cos(ANG), DY=Math.sin(ANG);
+const R=12, GAP=3, TAIL=36, N=60, RED=5;
+let clicks=0,hits=0;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+function star(x,y,r,rot){
+  g.beginPath();
+  for(let i=0;i<10;i++){
+    const rr=i%2?r*0.45:r, a=rot+i*Math.PI/5-Math.PI/2;
+    g[i?'lineTo':'moveTo'](x+Math.cos(a)*rr,y+Math.sin(a)*rr);
+  }
+  g.closePath();
+}
+
+class Meteor{
+  constructor(red,init){this.red=red;this.reset(init);}
+  reset(init){
+    if(init){this.x=rnd(-50,W+100);this.y=rnd(-50,H);}
+    else if(Math.random()<0.3){this.x=rnd(0,W+150);this.y=-40;}
+    else{this.x=W+70;this.y=rnd(-120,H);}
+    this.v=rnd(150,450);this.sc=rnd(1,3);
+    this.rot=rnd(0,6.28);this.spin=rnd(0.6,1.4)*(Math.random()<.5?-1:1);
+    this.color=this.red?'#ff0000':`hsl(${rnd(0,360)|0},100%,${rnd(75,85)|0}%)`;
+    this.dead=0;
+  }
+  update(dt){
+    if(this.dead>0){this.dead-=dt;if(this.dead<=0)this.reset(false);return;}
+    this.x+=DX*this.v*dt;this.y+=DY*this.v*dt;this.rot+=this.spin*dt;
+    if(this.x<-90||this.y>H+60)this.reset(false);
+  }
+  draw(){
+    if(this.dead>0)return;
+    g.save();
+    g.translate(this.x,this.y);g.scale(this.sc,this.sc);
+    g.shadowColor=this.color;g.shadowBlur=this.red?16:12;
+    g.strokeStyle=this.color;g.lineCap='round';
+    g.lineWidth=this.red?2.2:1.8;
+    // 尾(進行方向の後方=右上へ)
+    g.save();g.rotate(-ANG);   // +x が後方(右上)方向
+    for(const o of [-5,0,5]){
+      g.globalAlpha=.9;
+      g.beginPath();g.moveTo(R+GAP,o);g.lineTo(R+GAP+TAIL,o*0.3);g.stroke();
+    }
+    g.restore();
+    // 頭部
+    g.globalAlpha=1;
+    star(0,0,R,this.rot);
+    g.fillStyle=this.red?'#f00':'rgba(255,255,255,.35)';g.fill();g.stroke();
+    g.restore();
+  }
+}
+const meteors=[];
+for(let i=0;i<N;i++)meteors.push(new Meteor(i<RED,true));
+
+// 爆発
+let parts=[];
+function explode(x,y){
+  for(let i=0;i<48;i++){
+    const a=rnd(0,6.28),s=rnd(400,1100);
+    parts.push({sx:x,sy:y,x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,rot:rnd(0,6.28),r:rnd(3,5)});
+  }
+}
+function updParts(dt){
+  parts=parts.filter(p=>{
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.rot+=8*dt;
+    return p.x>-20&&p.x<W+20&&p.y>-20&&p.y<H+20;
+  });
+}
+function drawParts(){
+  g.save();g.shadowColor='#f00';g.shadowBlur=10;g.strokeStyle='#f00';g.fillStyle='#f00';g.lineWidth=1.1;
+  for(const p of parts){
+    g.globalAlpha=.6;g.beginPath();g.moveTo(p.sx,p.sy);g.lineTo(p.x,p.y);g.stroke();
+    g.globalAlpha=1;star(p.x,p.y,p.r,p.rot);g.fill();
+  }
+  g.restore();
+}
+
+// 音
+let ac=null;
+const sndEl=document.getElementById('snd');
+const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
+function vol(){return [0,.12,.35,.8][+val('vol')];}
+function noise(dur){
+  const b=ac.createBuffer(1,ac.sampleRate*dur,ac.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=ac.createBufferSource();s.buffer=b;return s;
+}
+function env(gn,t,peak,dur){gn.gain.setValueAtTime(peak,t);gn.gain.exponentialRampToValueAtTime(0.001,t+dur);}
+function osc(type,f1,f2,dur,peak,t){
+  const o=ac.createOscillator(),gn=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  env(gn,t,peak,dur);o.connect(gn).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+function nz(dur,ftype,freq,peak,t){
+  const s=noise(dur),f=ac.createBiquadFilter(),gn=ac.createGain();
+  f.type=ftype;f.frequency.value=freq;env(gn,t,peak,dur);
+  s.connect(f).connect(gn).connect(ac.destination);s.start(t);
+}
+function pew(){
+  const t=ac.currentTime,v=vol();
+  osc('square',1800,200,.15,.25*v,t);
+  osc('sine',2600,400,.1,.2*v,t);
+}
+function boom(){
+  const t=ac.currentTime,v=vol(),k=val('exp');
+  if(k==='light'){
+    osc('square',900,150,.25,.3*v,t);nz(.2,'highpass',3000,.3*v,t);
+  }else if(k==='normal'){
+    osc('sawtooth',500,50,.5,.35*v,t);nz(.5,'bandpass',1200,.5*v,t);osc('sine',150,40,.4,.5*v,t);
+  }else{
+    osc('sine',90,25,1.1,1.2*v,t);osc('triangle',60,20,1.2,.8*v,t);nz(.9,'lowpass',220,1.6*v,t);
+  }
+}
+function play(hit){
+  if(!sndEl.checked)return;
+  if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();
+  if(ac.state==='suspended')ac.resume();
+  hit?boom():pew();
+}
+
+// クリック
+cv.addEventListener('pointerdown',e=>{
+  const r=cv.getBoundingClientRect();
+  const mx=(e.clientX-r.left)*W/r.width,my=(e.clientY-r.top)*H/r.height;
+  clicks++;
+  let hit=null;
+  for(const m of meteors){
+    if(!m.red||m.dead>0)continue;
+    if(Math.hypot(m.x-mx,m.y-my)<=R*m.sc+8){hit=m;break;}
+  }
+  if(hit){hits++;explode(hit.x,hit.y);hit.dead=1.2;play(true);}
+  else play(false);
+  document.getElementById('clicks').textContent=clicks;
+  document.getElementById('hits').textContent=hits;
+});
+
+// メインループ
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  g.clearRect(0,0,W,H);
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
+  for(const m of meteors)m.update(dt);
+  for(const m of meteors)if(!m.red)m.draw();
+  for(const m of meteors)if(m.red)m.draw();
+  updParts(dt);drawParts();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
